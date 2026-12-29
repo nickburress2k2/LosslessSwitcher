@@ -11,7 +11,7 @@ import Sweep
 
 struct CMPlayerStats {
     let sampleRate: Double // Hz
-    let bitDepth: Int
+    let bitDepth: Int? // nil when the log doesn't report a bit depth
     let date: Date
     let priority: Int
 }
@@ -52,9 +52,8 @@ class CMPlayerParser {
                 bitDepth = 16
             }
             
-            if let sr = sampleRate,
-               let bd = bitDepth {
-                let stat = CMPlayerStats(sampleRate: sr * 1000, bitDepth: bd, date: date, priority: 1)
+            if let sr = sampleRate {
+                let stat = CMPlayerStats(sampleRate: sr * 1000, bitDepth: bitDepth, date: date, priority: 1)
                 stats.append(stat)
                 sampleRate = nil
                 bitDepth = nil
@@ -97,9 +96,9 @@ class CMPlayerParser {
                 }
             }
             
-            if let sr = sampleRate,
-               let bd = bitDepth {
-                let stat = CMPlayerStats(sampleRate: sr, bitDepth: bd, date: date, priority: 5)
+            // Bit depth is optional: some tracks log a sample rate but no "N-bit source".
+            if let sr = sampleRate {
+                let stat = CMPlayerStats(sampleRate: sr, bitDepth: bitDepth, date: date, priority: 5)
                 stats.append(stat)
                 sampleRate = nil
                 bitDepth = nil

@@ -159,7 +159,7 @@ class OutputDevices: ObservableObject {
         
         if let first = allStats.first, let supported = defaultDevice?.nominalSampleRates {
             let sampleRate = Float64(first.sampleRate)
-            let bitDepth = Int32(first.bitDepth)
+            let bitDepth = first.bitDepth.map { Int32($0) }
             
             if self.currentTrack == self.previousTrack, let prevSampleRate = currentSampleRate, prevSampleRate > sampleRate {
                 print("same track, prev sample rate is higher")
@@ -179,9 +179,11 @@ class OutputDevices: ObservableObject {
                 abs($0 - sampleRate) < abs($1 - sampleRate)
             })
             
-            let nearestBitDepth = formats.min(by: {
-                abs(Int32($0.mBitsPerChannel) - bitDepth) < abs(Int32($1.mBitsPerChannel) - bitDepth)
-            })
+            let nearestBitDepth: AudioStreamBasicDescription? = bitDepth.flatMap { bitDepth in
+                formats.min(by: {
+                    abs(Int32($0.mBitsPerChannel) - bitDepth) < abs(Int32($1.mBitsPerChannel) - bitDepth)
+                })
+            }
             
 
             if Defaults.shared.userPreferSampleRateMultiples,
@@ -203,6 +205,21 @@ class OutputDevices: ObservableObject {
                         nearest = bestMatch
                     }
                 }
+            
+            // The log gave a sample rate but no bit depth: switch the sample rate only
+            // and leave the device's current bit depth alone.
+            if bitDepth == nil {
+                if let nearest = nearest {
+                    if nearest != previousSampleRate {
+                        defaultDevice?.setNominalSampleRate(nearest)
+                    }
+                    self.updateSampleRate(nearest, bitDepth: nil)
+                    if let currentTrack = currentTrack {
+                        self.trackAndSample[currentTrack] = nearest
+                    }
+                }
+                return
+            }
             
             let nearestFormat = formats.filter({
                 $0.mSampleRate == nearest && $0.mBitsPerChannel == nearestBitDepth?.mBitsPerChannel
