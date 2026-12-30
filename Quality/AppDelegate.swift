@@ -11,8 +11,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     // https://stackoverflow.com/a/66160164
     static private(set) var instance: AppDelegate! = nil
-    var outputDevices: OutputDevices!
-    private var mrController: MediaRemoteController!
+    var outputDevices: OutputDevices! { MenuBarController.shared.outputDevices }
     
     func checkPermissions() {
         do {
@@ -36,9 +35,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.instance = self
-        outputDevices = OutputDevices()
-        mrController = MediaRemoteController(outputDevices: outputDevices)
         
         checkPermissions()
+        
+        if Defaults.shared.userPreferLocalFileDetection {
+            LocalFileDetector.requestPermission()
+        }
     }
 }

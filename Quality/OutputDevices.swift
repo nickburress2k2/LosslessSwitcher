@@ -59,6 +59,12 @@ class OutputDevices: ObservableObject {
     
     private var lastIsPlaying: Bool?
     
+    /// Format of the imported file that is playing, shown in the menu. Nil for other tracks.
+    @Published var localFileFormat: LocalFileFormat?
+    /// Answer for the track change / resume at `anchor`, so Music is only asked once for each.
+    /// Only used on `processQueue`.
+    private var localFileLookup: (anchor: Date, result: LocalFileLookup)?
+    
     init() {
         self.outputDevices = self.coreAudio.allOutputDevices
         self.defaultOutputDevice = self.coreAudio.defaultOutputDevice
@@ -184,12 +190,61 @@ class OutputDevices: ObservableObject {
         }
     }
     
+    /// Applies the menu choice right away if a Music track is playing.
+    func localFileSettingDidChange() {
+        if Defaults.shared.userPreferLocalFileDetection {
+            LocalFileDetector.requestPermission()
+        }
+        else {
+            localFileFormat = nil
+        }
+        guard currentTrack?.isMusicApp == true else { return }
+        processQueue.async { [weak self] in
+            self?.localFileLookup = nil
+            self?.switchLatestSampleRate(recursion: true)
+        }
+    }
+    
+    /// Switches to the format of the playing track if it is an imported file.
+    /// - Returns: true if it is one, so the log should not be used.
+    private func switchToLocalFile(_ detection: DetectionContext) -> Bool {
+        guard Defaults.shared.userPreferLocalFileDetection,
+              let track = currentTrack, track.isMusicApp else { return false }
+        
+        if let known = localFileLookup, known.anchor == detection.anchor {
+            if case .file = known.result { return true } // already switched
+            return false
+        }
+        
+        let result = LocalFileDetector.lookUpCurrentTrack(title: track.title)
+        // The track changed during the lookup. The new one has its own detection.
+        guard self.detection?.anchor == detection.anchor else { return true }
+        print("[local file] \(track.title ?? "nil"): \(result)")
+        
+        guard result != .unknown else { return false } // ask again at the next check
+        localFileLookup = (detection.anchor, result)
+        guard case .file(let format) = result else { return false }
+        
+        let stat = CMPlayerStats(sampleRate: format.sampleRate, bitDepth: format.bitDepth, date: detection.anchor, priority: 10)
+        DispatchQueue.main.async {
+            guard self.detection?.anchor == detection.anchor, self.currentTrack?.isMusicApp == true else { return }
+            self.musicTrackStat = stat
+            self.localFileFormat = format
+        }
+        if let device = self.selectedOutputDevice ?? self.defaultOutputDevice, let supported = device.nominalSampleRates {
+            self.apply(stat, to: device, supported: supported)
+        }
+        return true
+    }
+    
     /// - Parameter stats: entries already read from the log. Reads the log if nil.
     func switchLatestSampleRate(recursion: Bool = false, stats: [CMPlayerStats]? = nil) {
         // Web audio uses a fixed rate, see switchToWebAudioSampleRate()
         if isWebAudioActive { return }
         
         guard let detection = self.detection else { return }
+        
+        if switchToLocalFile(detection) { return }
         
         let allStats = stats ?? self.getAllStats(since: detection.logStart)
         let defaultDevice = self.selectedOutputDevice ?? self.defaultOutputDevice
@@ -202,7 +257,6 @@ class OutputDevices: ObservableObject {
             }
             
             let sampleRate = Float64(first.sampleRate)
-            let bitDepth = first.bitDepth.map { Int32($0) }
             
             if self.currentTrack == self.previousTrack, let prevSampleRate = currentSampleRate, prevSampleRate > sampleRate {
                 print("same track, prev sample rate is higher")
@@ -215,85 +269,7 @@ class OutputDevices: ObservableObject {
                 }
             }
             
-            let formats = self.getFormats(bestStat: first, device: device) ?? []
-            
-            // https://stackoverflow.com/a/65060134
-            var nearest = supported.min(by: {
-                abs($0 - sampleRate) < abs($1 - sampleRate)
-            })
-            
-            let nearestBitDepth: AudioStreamBasicDescription? = bitDepth.flatMap { bitDepth in
-                formats.min(by: {
-                    abs(Int32($0.mBitsPerChannel) - bitDepth) < abs(Int32($1.mBitsPerChannel) - bitDepth)
-                })
-            }
-            
-
-            if Defaults.shared.userPreferSampleRateMultiples,
-                let nearestSampleRate = nearest,
-                nearestSampleRate != sampleRate {
-                    
-                    // Cast to Int for mathematically safe modulo operations
-                    let sourceInt = Int(sampleRate)
-                    let is44kFamily = sourceInt % 44100 == 0
-                    let baseRate = is44kFamily ? 44100 : 48000
-                    
-                    // Filter supported rates to match the family AND be strictly less than the source
-                    let familyRates = supported.filter {
-                        Int($0) % baseRate == 0 && $0 < sampleRate
-                    }
-                    
-                    // Fall back to the highest available matching rate
-                    if let bestMatch = familyRates.max() {
-                        nearest = bestMatch
-                    }
-                }
-            
-            // The log gave a sample rate but no bit depth: switch the sample rate only
-            // and leave the device's current bit depth alone.
-            if bitDepth == nil {
-                if let nearest = nearest {
-                    if nearest != previousSampleRate {
-                        defaultDevice?.setNominalSampleRate(nearest)
-                    }
-                    self.updateSampleRate(nearest, bitDepth: nil)
-                    if let currentTrack = currentTrack {
-                        self.trackAndSample[currentTrack] = nearest
-                    }
-                }
-                return
-            }
-            
-            let nearestFormat = formats.filter({
-                $0.mSampleRate == nearest && $0.mBitsPerChannel == nearestBitDepth?.mBitsPerChannel
-            })
-            
-            print("NEAREST FORMAT \(nearestFormat)")
-            
-            if let suitableFormat = nearestFormat.first {
-                if enableBitDepthDetection {
-                    self.setFormats(device: defaultDevice, format: suitableFormat)
-                }
-                else if suitableFormat.mSampleRate != previousSampleRate { // bit depth disabled
-                    defaultDevice?.setNominalSampleRate(suitableFormat.mSampleRate)
-                }
-                self.updateSampleRate(suitableFormat.mSampleRate, bitDepth: Int(suitableFormat.mBitsPerChannel))
-                if let currentTrack = currentTrack {
-                    self.trackAndSample[currentTrack] = suitableFormat.mSampleRate
-                    self.trackAndBitDepth[currentTrack] = Int(suitableFormat.mBitsPerChannel)
-                }
-            }
-
-//            if let nearest = nearest {
-//                let nearestSampleRate = nearest.element
-//                if nearestSampleRate != previousSampleRate {
-//                    defaultDevice?.setNominalSampleRate(nearestSampleRate)
-//                    self.updateSampleRate(nearestSampleRate)
-//                    if let currentTrack = currentTrack {
-//                        self.trackAndSample[currentTrack] = nearestSampleRate
-//                    }
-//                }
-//            }
+            self.apply(first, to: device, supported: supported)
         }
         else if !recursion {
             processQueue.asyncAfter(deadline: .now() + 1) {
@@ -315,6 +291,92 @@ class OutputDevices: ObservableObject {
 //            }
         }
 
+    }
+    
+    /// Switches the device to the supported format closest to `stat`.
+    private func apply(_ stat: CMPlayerStats, to device: AudioDevice, supported: [Float64]) {
+        let sampleRate = Float64(stat.sampleRate)
+        let bitDepth = stat.bitDepth.map { Int32($0) }
+        
+        let formats = self.getFormats(bestStat: stat, device: device) ?? []
+        
+        // https://stackoverflow.com/a/65060134
+        var nearest = supported.min(by: {
+            abs($0 - sampleRate) < abs($1 - sampleRate)
+        })
+        
+        let nearestBitDepth: AudioStreamBasicDescription? = bitDepth.flatMap { bitDepth in
+            formats.min(by: {
+                abs(Int32($0.mBitsPerChannel) - bitDepth) < abs(Int32($1.mBitsPerChannel) - bitDepth)
+            })
+        }
+        
+
+        if Defaults.shared.userPreferSampleRateMultiples,
+            let nearestSampleRate = nearest,
+            nearestSampleRate != sampleRate {
+                
+                // Cast to Int for mathematically safe modulo operations
+                let sourceInt = Int(sampleRate)
+                let is44kFamily = sourceInt % 44100 == 0
+                let baseRate = is44kFamily ? 44100 : 48000
+                
+                // Filter supported rates to match the family AND be strictly less than the source
+                let familyRates = supported.filter {
+                    Int($0) % baseRate == 0 && $0 < sampleRate
+                }
+                
+                // Fall back to the highest available matching rate
+                if let bestMatch = familyRates.max() {
+                    nearest = bestMatch
+                }
+            }
+        
+        // The log gave a sample rate but no bit depth: switch the sample rate only
+        // and leave the device's current bit depth alone.
+        if bitDepth == nil {
+            if let nearest = nearest {
+                if nearest != previousSampleRate {
+                    device.setNominalSampleRate(nearest)
+                }
+                self.updateSampleRate(nearest, bitDepth: nil)
+                if let currentTrack = currentTrack {
+                    self.trackAndSample[currentTrack] = nearest
+                }
+            }
+            return
+        }
+        
+        let nearestFormat = formats.filter({
+            $0.mSampleRate == nearest && $0.mBitsPerChannel == nearestBitDepth?.mBitsPerChannel
+        })
+        
+        print("NEAREST FORMAT \(nearestFormat)")
+        
+        if let suitableFormat = nearestFormat.first {
+            if enableBitDepthDetection {
+                self.setFormats(device: device, format: suitableFormat)
+            }
+            else if suitableFormat.mSampleRate != previousSampleRate { // bit depth disabled
+                device.setNominalSampleRate(suitableFormat.mSampleRate)
+            }
+            self.updateSampleRate(suitableFormat.mSampleRate, bitDepth: Int(suitableFormat.mBitsPerChannel))
+            if let currentTrack = currentTrack {
+                self.trackAndSample[currentTrack] = suitableFormat.mSampleRate
+                self.trackAndBitDepth[currentTrack] = Int(suitableFormat.mBitsPerChannel)
+            }
+        }
+
+//            if let nearest = nearest {
+//                let nearestSampleRate = nearest.element
+//                if nearestSampleRate != previousSampleRate {
+//                    device.setNominalSampleRate(nearestSampleRate)
+//                    self.updateSampleRate(nearestSampleRate)
+//                    if let currentTrack = currentTrack {
+//                        self.trackAndSample[currentTrack] = nearestSampleRate
+//                    }
+//                }
+//            }
     }
     
     func getFormats(bestStat: CMPlayerStats, device: AudioDevice) -> [AudioStreamBasicDescription]? {
@@ -412,6 +474,7 @@ class OutputDevices: ObservableObject {
         let delay = max(0, 2 - Date().timeIntervalSince(detection.anchor))
         processQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
+            if self.switchToLocalFile(detection) { return }
             let stats = self.getAllStats(since: detection.anchor.addingTimeInterval(-3 * 60 * 60))
             guard self.detection?.anchor == detection.anchor else { return }
             self.switchLatestSampleRate(recursion: true, stats: stats)
@@ -478,6 +541,7 @@ class OutputDevices: ObservableObject {
         self.currentTrack = newMediaTrack
         let detection = makeDetectionContext(for: newMediaTrack, payload: newTrack.payload)
         self.detection = detection
+        if trackChanged { self.localFileFormat = nil }
         
         let prefetched = detection.followsNaturally ? self.prefetchedStats : nil
         if newMediaTrack.isMusicApp { self.prefetchedStats = nil }

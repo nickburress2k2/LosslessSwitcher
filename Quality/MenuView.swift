@@ -16,6 +16,10 @@ struct MenuView: View {
         VStack {
             ContentView()
             
+            if let format = outputDevices.localFileFormat {
+                Text("Imported file: \(format.description)")
+            }
+            
             Divider()
             
             Button {
@@ -41,6 +45,18 @@ struct MenuView: View {
                 HStack {
                     Text("Prefer Closest Sample Rate Multiple")
                     if defaults.userPreferSampleRateMultiples {
+                        Image(systemName: "checkmark")
+                    }
+                }
+            }
+            
+            Button {
+                defaults.userPreferLocalFileDetection.toggle()
+                outputDevices.localFileSettingDidChange()
+            } label: {
+                HStack {
+                    Text("Detect Imported Files")
+                    if defaults.userPreferLocalFileDetection {
                         Image(systemName: "checkmark")
                     }
                 }

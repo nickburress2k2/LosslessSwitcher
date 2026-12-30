@@ -26,6 +26,7 @@ The opposite happens, when the next track happens to have a lower sample rate.
 - The next song's sample rate is looked up shortly before the current song ends, so the switch happens almost as soon as the next one starts. Songs you pick yourself take slightly longer, as Music only logs their format once they start.
 
 **Added**
+- **Detect Imported Files**: switches for songs you imported into Music yourself, including AAC, MP3, AIFF and WAV files that Music doesn't log. The format is read from the file, and shown in the menu while it plays. macOS will ask to let LosslessSwitcher control Music, and may ask for access to the disk your library is on. This is on by default.
 - **Switch Rate for Web Audio**: switches to a sample rate of your choice (44.1, 48, 88.2 or 96 kHz) when audio is playing in a web browser. Browsers don't report the real sample rate, so this is a fixed choice.
 - **Web Audio Bit Depth**: does the same for bit depth (16, 24 or 32 bit, or Don't Change). This needs Bit Depth Switching to be on as well.
 
