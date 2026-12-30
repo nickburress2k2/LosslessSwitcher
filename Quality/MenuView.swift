@@ -134,35 +134,37 @@ struct MenuView: View {
                 Text("Selected Device")
             }
             
-            Button {
-                updater.checkNow()
-            } label: {
-                if let release = updater.available {
-                    Text("Update to \(release.version)...")
-                }
-                else {
-                    Text("Check for Updates...")
-                }
-            }
-            .disabled(updater.isBusy)
-            
-            Button {
-                defaults.userPreferAutomaticUpdateChecks.toggle()
-                if defaults.userPreferAutomaticUpdateChecks {
-                    updater.startAutomaticChecks()
-                }
-            } label: {
-                HStack {
-                    Text("Check for Updates Automatically")
-                    if defaults.userPreferAutomaticUpdateChecks {
-                        Image(systemName: "checkmark")
-                    }
-                }
-            }
-            
             Menu {
                 Text("Version - \(currentVersion)")
                 Text("Build - \(currentBuild)")
+                
+                Divider()
+                
+                Button {
+                    updater.checkNow()
+                } label: {
+                    if let release = updater.available {
+                        Text("Update to \(release.version)...")
+                    }
+                    else {
+                        Text("Check for Updates...")
+                    }
+                }
+                .disabled(updater.isBusy)
+                
+                Button {
+                    defaults.userPreferAutomaticUpdateChecks.toggle()
+                    if defaults.userPreferAutomaticUpdateChecks {
+                        updater.startAutomaticChecks()
+                    }
+                } label: {
+                    HStack {
+                        Text("Check for Updates Automatically")
+                        if defaults.userPreferAutomaticUpdateChecks {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
             } label: {
                 Text("About")
             }
