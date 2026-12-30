@@ -27,10 +27,11 @@ The opposite happens, when the next track happens to have a lower sample rate.
 
 **Added**
 - **Detect Imported Files**: switches for songs you imported into Music yourself, including AAC, MP3, AIFF and WAV files that Music doesn't log. The format is read from the file, and shown in the menu while it plays. macOS will ask to let LosslessSwitcher control Music, and may ask for access to the disk your library is on. This is on by default.
+- **Pause Switching**: stops changing the sample rate, the bit depth, or both for 30 minutes, 1 hour or 2 hours. The menu shows when the pause ends. After that, or when you turn it off, the device switches to match what is playing.
 - **Updates**: the app checks this fork's releases at launch and once a day, and shows any update in its About menu. Nothing is installed until you choose to. You can turn the automatic check off, or use Check for Updates there at any time.
 - **One copy at a time**: if LosslessSwitcher is already running when you open it, you can choose which copy to quit. Two copies would switch your device against each other.
-- **Switch Rate for Web Audio**: switches to a sample rate of your choice (44.1, 48, 88.2 or 96 kHz) when audio is playing in a web browser. Browsers don't report the real sample rate, so this is a fixed choice.
-- **Web Audio Bit Depth**: does the same for bit depth (16, 24 or 32 bit, or Don't Change). This needs Bit Depth Switching to be on as well.
+- **Web Audio**: switches to a sample rate of your choice (44.1, 48, 88.2 or 96 kHz) when audio is playing in a web browser. Browsers don't report the real sample rate, so this is a fixed choice.
+  It can do the same for bit depth (16, 24 or 32 bit, or Don't Change), which needs Bit Depth Switching to be on as well.
 
 Recognized browsers are Safari, Chrome, Firefox, Edge, Brave, Arc, Opera, Vivaldi, Chromium and Zen.
 

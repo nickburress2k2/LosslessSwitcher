@@ -12,6 +12,7 @@ struct MenuView: View {
     @EnvironmentObject private var outputDevices: OutputDevices
     @EnvironmentObject private var defaults: Defaults
     @ObservedObject private var updater = Updater.shared
+    @ObservedObject private var switchPause = SwitchPause.shared
     
     var body: some View {
         VStack {
@@ -21,185 +22,194 @@ struct MenuView: View {
                 Text("Imported file: \(format.description)")
             }
             
+            ForEach(pauseDescriptions, id: \.self) { Text($0) }
+            
             Divider()
             
-            Button {
-                defaults.userPreferIconStatusBarItem.toggle()
-            } label: {
-                Text(defaults.statusBarItemTitle)
-            }
+            pauseMenu
+            deviceMenu
+            webAudioMenu
+            settingsMenu
             
-            Button {
-                defaults.setPreferBitDepthDetection(newValue: !defaults.userPreferBitDepthDetection)
-            } label: {
-                HStack {
-                    Text("Bit Depth Switching")
-                    if defaults.userPreferBitDepthDetection {
-                        Image(systemName: "checkmark")
-                    }
+            Divider()
+            
+            aboutMenu
+            
+            Button("Quit LosslessSwitcher") {
+                NSApp.terminate(self)
+            }
+        }
+    }
+    
+    // MARK: Pause Switching
+    
+    private var pauseDescriptions: [String] {
+        let state = switchPause.state
+        func until(_ pause: SwitchPauseState.Pause) -> String {
+            pause.end.formatted(date: .omitted, time: .shortened)
+        }
+        if let pause = state.sampleRate, pause == state.bitDepth {
+            return ["Switching paused until \(until(pause))"]
+        }
+        return [
+            state.sampleRate.map { "Sample rate paused until \(until($0))" },
+            state.bitDepth.map { "Bit depth paused until \(until($0))" }
+        ].compactMap { $0 }
+    }
+    
+    private var pauseMenu: some View {
+        Menu("Pause Switching") {
+            pauseOptions("Sample Rate", for: [.sampleRate])
+            pauseOptions("Bit Depth", for: [.bitDepth])
+                .disabled(!defaults.userPreferBitDepthDetection)
+            pauseOptions("Both", for: [.sampleRate, .bitDepth])
+        }
+    }
+    
+    private func pauseOptions(_ title: String, for parts: [SwitchPauseState.Part]) -> some View {
+        let pauses = parts.map { switchPause.state[$0] }
+        // for both, only a choice that applies to both is ticked
+        let isSame = pauses.allSatisfy { $0 == pauses[0] }
+        return Menu(title) {
+            choice("Off", isOn: pauses.allSatisfy { $0 == nil }) {
+                switchPause.pause(parts, minutes: nil)
+            }
+            ForEach(SwitchPause.options, id: \.self) { minutes in
+                choice(minutes < 60 ? "\(minutes) Minutes" : minutes == 60 ? "1 Hour" : "\(minutes / 60) Hours",
+                       isOn: isSame && pauses[0]?.minutes == minutes) {
+                    switchPause.pause(parts, minutes: minutes)
                 }
             }
-            
-            Button {
-                defaults.userPreferSampleRateMultiples.toggle()
-            } label: {
-                HStack {
-                    Text("Prefer Closest Sample Rate Multiple")
-                    if defaults.userPreferSampleRateMultiples {
-                        Image(systemName: "checkmark")
-                    }
-                }
+        }
+    }
+    
+    // MARK: Output Device
+    
+    private var deviceMenu: some View {
+        Menu("Output Device") {
+            choice("Default Device", isOn: outputDevices.selectedOutputDevice == nil) {
+                outputDevices.selectedOutputDevice = nil
+                defaults.selectedDeviceUID = nil
             }
             
-            Button {
-                defaults.userPreferLocalFileDetection.toggle()
-                outputDevices.localFileSettingDidChange()
-            } label: {
-                HStack {
-                    Text("Detect Imported Files")
-                    if defaults.userPreferLocalFileDetection {
-                        Image(systemName: "checkmark")
-                    }
+            Divider()
+            
+            ForEach(outputDevices.outputDevices, id: \.uid) { device in
+                choice(device.name, isOn: outputDevices.selectedOutputDevice?.uid == device.uid) {
+                    outputDevices.selectedOutputDevice = device
+                    defaults.selectedDeviceUID = device.uid
                 }
             }
+        }
+    }
+    
+    // MARK: Web Audio
+    
+    private var webAudioMenu: some View {
+        Menu("Web Audio") {
+            Toggle("Switch for Web Audio", isOn: $defaults.userPreferWebAudioSwitching)
             
-            Button {
-                defaults.userPreferWebAudioSwitching.toggle()
-            } label: {
-                HStack {
-                    Text("Switch Rate for Web Audio")
-                    if defaults.userPreferWebAudioSwitching {
-                        Image(systemName: "checkmark")
-                    }
-                }
-            }
+            Divider()
             
-            Menu {
+            Section("Sample Rate") {
                 ForEach(Defaults.webAudioSampleRateOptions, id: \.self) { rate in
-                    Button {
+                    choice(String(format: "%.1f kHz", rate / 1000), isOn: defaults.webAudioSampleRate == rate) {
                         defaults.webAudioSampleRate = rate
                         outputDevices.webAudioSettingsDidChange()
-                    } label: {
-                        Text(String(format: "%.1f kHz", rate / 1000))
-                        if defaults.webAudioSampleRate == rate {
-                            Image(systemName: "checkmark")
-                        }
                     }
                 }
-            } label: {
-                Text("Web Audio Sample Rate")
             }
             .disabled(!defaults.userPreferWebAudioSwitching)
             
-            Menu {
+            Section("Bit Depth") {
                 ForEach(Defaults.webAudioBitDepthOptions, id: \.self) { bitDepth in
-                    Button {
+                    choice(bitDepth == 0 ? "Don't Change" : "\(bitDepth) bit", isOn: defaults.webAudioBitDepth == bitDepth) {
                         defaults.webAudioBitDepth = bitDepth
                         outputDevices.webAudioSettingsDidChange()
-                    } label: {
-                        Text(bitDepth == 0 ? "Don't Change" : "\(bitDepth) bit")
-                        if defaults.webAudioBitDepth == bitDepth {
-                            Image(systemName: "checkmark")
-                        }
                     }
                 }
-            } label: {
-                Text("Web Audio Bit Depth")
             }
             .disabled(!defaults.userPreferWebAudioSwitching || !defaults.userPreferBitDepthDetection)
-            
-            Menu {
-                Button {
-                    outputDevices.selectedOutputDevice = nil
-                    defaults.selectedDeviceUID = nil
-                } label: {
-                    if outputDevices.selectedOutputDevice == nil {
-                        Image(systemName: "checkmark")
-                    }
-                    Text("Default Device")
-                }
-
-                ForEach(outputDevices.outputDevices, id: \.uid) { device in
-                    Button {
-                        outputDevices.selectedOutputDevice = device
-                        defaults.selectedDeviceUID = device.uid
-                    } label: {
-                        Text(device.name)
-                        if outputDevices.selectedOutputDevice?.uid == device.uid {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            } label: {
-                Text("Selected Device")
-            }
-            
-            Menu {
-                Text("Version - \(currentVersion)")
-                Text("Build - \(currentBuild)")
-                
-                Divider()
-                
-                Button {
-                    updater.checkNow()
-                } label: {
-                    if let release = updater.available {
-                        Text("Update to \(release.version)...")
-                    }
-                    else {
-                        Text("Check for Updates...")
-                    }
-                }
-                .disabled(updater.isBusy)
-                
-                Button {
-                    defaults.userPreferAutomaticUpdateChecks.toggle()
-                    if defaults.userPreferAutomaticUpdateChecks {
-                        updater.startAutomaticChecks()
-                    }
-                } label: {
-                    HStack {
-                        Text("Check for Updates Automatically")
-                        if defaults.userPreferAutomaticUpdateChecks {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            } label: {
-                Text("About")
-            }
-            
-            Menu {
-                Button("Select Script...") {
-                    let panel = NSOpenPanel()
-                    panel.canChooseFiles = true
-                    panel.canChooseDirectories = false
-                    panel.allowsMultipleSelection = false
-                    panel.message = "Select a script that should be invoked when sample rate changes."
-                    
-                    panel.begin { response in
-                        let path = panel.url?.path
-                        DispatchQueue.main.async { [weak defaults] in
-                            defaults?.shellScriptPath = path
-                        }
-                    }
-                }
-                
-                Button("Clear Selection") {
-                    defaults.shellScriptPath = nil
-                }
-                
-                Text(defaults.shellScriptPath ?? "No selection")
-                
-            } label: {
-                Text("Scripting")
-            }
-            
-            Button {
-                NSApp.terminate(self)
-            } label: {
-                Text("Quit LosslessSwitcher")
-            }
         }
+    }
+    
+    // MARK: Settings
+    
+    private var settingsMenu: some View {
+        Menu("Settings") {
+            Toggle("Bit Depth Switching", isOn: Binding(
+                get: { defaults.userPreferBitDepthDetection },
+                set: { defaults.setPreferBitDepthDetection(newValue: $0) }))
+            Toggle("Prefer Closest Sample Rate Multiple", isOn: $defaults.userPreferSampleRateMultiples)
+            Toggle("Detect Imported Files", isOn: Binding(
+                get: { defaults.userPreferLocalFileDetection },
+                set: {
+                    defaults.userPreferLocalFileDetection = $0
+                    outputDevices.localFileSettingDidChange()
+                }))
+            
+            Divider()
+            
+            Toggle("Show Sample Rate in Menu Bar", isOn: Binding(
+                get: { !defaults.userPreferIconStatusBarItem },
+                set: { defaults.userPreferIconStatusBarItem = !$0 }))
+            
+            Divider()
+            
+            scriptMenu
+        }
+    }
+    
+    private var scriptMenu: some View {
+        Menu("Script") {
+            Text(defaults.shellScriptPath ?? "No script selected")
+            
+            Button("Select Script...") {
+                let panel = NSOpenPanel()
+                panel.canChooseFiles = true
+                panel.canChooseDirectories = false
+                panel.allowsMultipleSelection = false
+                panel.message = "Select a script that should be invoked when sample rate changes."
+                
+                panel.begin { response in
+                    guard response == .OK, let path = panel.url?.path else { return }
+                    DispatchQueue.main.async {
+                        defaults.shellScriptPath = path
+                    }
+                }
+            }
+            
+            Button("Clear Selection") {
+                defaults.shellScriptPath = nil
+            }
+            .disabled(defaults.shellScriptPath == nil)
+        }
+    }
+    
+    // MARK: About
+    
+    private var aboutMenu: some View {
+        Menu("About") {
+            Text("Version \(currentVersion) (\(currentBuild))")
+            
+            Divider()
+            
+            Button(updater.available.map { "Update to \($0.version)..." } ?? "Check for Updates...") {
+                updater.checkNow()
+            }
+            .disabled(updater.isBusy)
+            
+            Toggle("Check for Updates Automatically", isOn: Binding(
+                get: { defaults.userPreferAutomaticUpdateChecks },
+                set: {
+                    defaults.userPreferAutomaticUpdateChecks = $0
+                    if $0 { updater.startAutomaticChecks() }
+                }))
+        }
+    }
+    
+    /// One of several options, ticked if it is the chosen one.
+    private func choice(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Toggle(title, isOn: Binding(get: { isOn }, set: { _ in action() }))
     }
 }

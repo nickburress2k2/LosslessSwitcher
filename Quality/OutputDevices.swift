@@ -20,6 +20,7 @@ class OutputDevices: ObservableObject {
     @Published var enableBitDepthDetection = Defaults.shared.userPreferBitDepthDetection
     
     private var enableBitDepthDetectionCancellable: AnyCancellable?
+    private var pauseCancellable: AnyCancellable?
     
     private let coreAudio = SimplyCoreAudio()
     
@@ -88,6 +89,10 @@ class OutputDevices: ObservableObject {
         enableBitDepthDetectionCancellable = Defaults.shared.$userPreferBitDepthDetection.sink(receiveValue: { newValue in
             self.enableBitDepthDetection = newValue
         })
+        
+        pauseCancellable = SwitchPause.shared.resumed.sink { [weak self] in
+            self?.switchingDidResume()
+        }
 
         
     }
@@ -157,20 +162,23 @@ class OutputDevices: ObservableObject {
         let target = Defaults.shared.webAudioSampleRate
         guard let nearest = supported.min(by: { abs($0 - target) < abs($1 - target) }) else { return }
         
+        let targetBitDepth = Defaults.shared.webAudioBitDepth
+        let wanted = SwitchPauseState.Target(sampleRate: nearest, bitDepth: enableBitDepthDetection && targetBitDepth > 0 ? targetBitDepth : nil)
+        guard let allowed = SwitchPause.shared.state.allowed(wanted, currentSampleRate: device.nominalSampleRate) else { return }
+        
         print("[web audio] target \(target) Hz, nearest supported \(nearest) Hz, device currently \(device.nominalSampleRate ?? 0) Hz")
         
-        let targetBitDepth = Defaults.shared.webAudioBitDepth
-        if enableBitDepthDetection, targetBitDepth > 0,
-           let format = webAudioFormat(device: device, sampleRate: nearest, bitDepth: targetBitDepth) {
+        if let bitDepth = allowed.bitDepth,
+           let format = webAudioFormat(device: device, sampleRate: allowed.sampleRate, bitDepth: bitDepth) {
             self.setFormats(device: device, format: format) // sets the sample rate too
-            self.updateSampleRate(nearest, bitDepth: Int(format.mBitsPerChannel))
+            self.updateSampleRate(allowed.sampleRate, bitDepth: Int(format.mBitsPerChannel))
             return
         }
         
-        if device.nominalSampleRate != nearest {
-            device.setNominalSampleRate(nearest)
+        if device.nominalSampleRate != allowed.sampleRate {
+            device.setNominalSampleRate(allowed.sampleRate)
         }
-        self.updateSampleRate(nearest, bitDepth: nil)
+        self.updateSampleRate(allowed.sampleRate, bitDepth: pausedBitDepth(of: device))
     }
     
     /// The device's format at `sampleRate` with the bit depth closest to `bitDepth`.
@@ -180,6 +188,31 @@ class OutputDevices: ObservableObject {
             // non-mixable formats are for apps that take over the device exclusively
             .filter { $0.mSampleRate == sampleRate && $0.mFormatFlags & kAudioFormatFlagIsNonMixable == 0 }
             .min { abs(Int($0.mBitsPerChannel) - bitDepth) < abs(Int($1.mBitsPerChannel) - bitDepth) }
+    }
+    
+    /// The device's own bit depth while changing it is paused, to show in the menu.
+    private func pausedBitDepth(of device: AudioDevice) -> Int? {
+        guard SwitchPause.shared.state.isPaused(.bitDepth) else { return nil }
+        return device.streams(scope: .output)?.first?.physicalFormat.map { Int($0.mBitsPerChannel) }
+    }
+    
+    /// Catches up with what is playing after a pause. Detection carries on during a pause.
+    private func switchingDidResume() {
+        let device = self.selectedOutputDevice ?? self.defaultOutputDevice
+        processQueue.async { [weak self] in
+            // the user may have changed the device by hand during the pause
+            self?.previousSampleRate = device?.nominalSampleRate
+        }
+        guard lastIsPlaying != false else { return } // done when playback resumes
+        if isWebAudioActive {
+            webAudioSettingsDidChange()
+            return
+        }
+        guard currentTrack?.isMusicApp == true, let stat = musicTrackStat,
+              let device, let supported = device.nominalSampleRates else { return }
+        processQueue.async { [weak self] in
+            self?.apply(stat, to: device, supported: supported)
+        }
     }
     
     /// Applies a new menu choice right away if web audio is playing.
@@ -296,7 +329,6 @@ class OutputDevices: ObservableObject {
     /// Switches the device to the supported format closest to `stat`.
     private func apply(_ stat: CMPlayerStats, to device: AudioDevice, supported: [Float64]) {
         let sampleRate = Float64(stat.sampleRate)
-        let bitDepth = stat.bitDepth.map { Int32($0) }
         
         let formats = self.getFormats(bestStat: stat, device: device) ?? []
         
@@ -305,13 +337,6 @@ class OutputDevices: ObservableObject {
             abs($0 - sampleRate) < abs($1 - sampleRate)
         })
         
-        let nearestBitDepth: AudioStreamBasicDescription? = bitDepth.flatMap { bitDepth in
-            formats.min(by: {
-                abs(Int32($0.mBitsPerChannel) - bitDepth) < abs(Int32($1.mBitsPerChannel) - bitDepth)
-            })
-        }
-        
-
         if Defaults.shared.userPreferSampleRateMultiples,
             let nearestSampleRate = nearest,
             nearestSampleRate != sampleRate {
@@ -332,14 +357,29 @@ class OutputDevices: ObservableObject {
                 }
             }
         
-        // The log gave a sample rate but no bit depth: switch the sample rate only
+        guard let wantedRate = nearest else { return }
+        // With bit depth switching off, a sample rate that is paused leaves nothing to change.
+        let wanted = SwitchPauseState.Target(sampleRate: wantedRate, bitDepth: stat.bitDepth)
+        let pause = SwitchPause.shared.state
+        guard let allowed = pause.allowed(wanted, currentSampleRate: device.nominalSampleRate),
+              enableBitDepthDetection || !pause.isPaused(.sampleRate) else { return }
+        nearest = allowed.sampleRate
+        
+        let bitDepth = allowed.bitDepth.map { Int32($0) }
+        let nearestBitDepth: AudioStreamBasicDescription? = bitDepth.flatMap { bitDepth in
+            formats.filter { $0.mSampleRate == allowed.sampleRate }.min(by: {
+                abs(Int32($0.mBitsPerChannel) - bitDepth) < abs(Int32($1.mBitsPerChannel) - bitDepth)
+            })
+        }
+        
+        // There is a sample rate but no bit depth: switch the sample rate only
         // and leave the device's current bit depth alone.
         if bitDepth == nil {
             if let nearest = nearest {
                 if nearest != previousSampleRate {
                     device.setNominalSampleRate(nearest)
                 }
-                self.updateSampleRate(nearest, bitDepth: nil)
+                self.updateSampleRate(nearest, bitDepth: pausedBitDepth(of: device))
                 if let currentTrack = currentTrack {
                     self.trackAndSample[currentTrack] = nearest
                 }

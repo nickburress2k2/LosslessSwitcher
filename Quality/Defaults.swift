@@ -126,9 +126,4 @@ class Defaults: ObservableObject {
     @MainActor func setPreferSampleRateMultiple(newValue: Bool) {
         self.userPreferSampleRateMultiples = newValue
     }
-
-    var statusBarItemTitle: String {
-        let title = self.userPreferIconStatusBarItem ? "Show Sample Rate" : "Show Icon"
-        return title
-    }
 }
