@@ -96,9 +96,14 @@ By using LosslessSwitcher, you agree that under no circumstances will the develo
 
 ## Devices tested
 
-Here are some device combinations tested to be working, by users of the original LosslessSwitcher. They have not been retested with this fork.
+Here are some device combinations tested to be working. The version 1.x and 2.x lists come from users of the original LosslessSwitcher, and have not been retested with this fork.
 Regardless, you are still reminded to use LosslessSwitcher at your own risk.
 
+
+### This fork
+| CPU             | Mac Model                                            | macOS Version      | Beta macOS? | Audio Device                       | Version    |
+| --------------- | ---------------------------------------------------- | ------------------ | ----------- | -----------------------------------|------------|
+|  Apple Silicon  | Mac mini (M4, 2024)                                  | 27.3.1             | No          | Schiit Modi 3+                     | 2.1        |
 
 ### Version 1.x
 | CPU             | Mac Model                                            | macOS Version      | Beta macOS? | Audio Device                                                 |
@@ -178,7 +183,7 @@ Regardless, you are still reminded to use LosslessSwitcher at your own risk.
 |  Apple Silicon  | MacBook Air 13 inch (M1, 2020)                       | 26.3.1             | No          | Fosi Audio K5 Pro                  | 2.0        |
 
 
-This list comes from the original project. To add a device tested with the official app, please contribute to the [original project](https://github.com/vincentneo/LosslessSwitcher).
+The version 1.x and 2.x lists come from the original project. To add a device tested with the official app, please contribute to the [original project](https://github.com/vincentneo/LosslessSwitcher).
 
 Do note that Steven Slate Audio VSX software may not be fully compatible with LosslessSwitcher, and both software may interfere with each other. Please refer to discussion https://github.com/vincentneo/LosslessSwitcher/discussions/100 for more information.
 
