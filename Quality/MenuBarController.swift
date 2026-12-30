@@ -28,4 +28,10 @@ class MenuBarController {
         guard mrController == nil else { return }
         mrController = MediaRemoteController(outputDevices: outputDevices)
     }
+    
+    /// Stops the helper process that reports the playing song. It would outlive the app otherwise.
+    func stop() {
+        mrController?.stop()
+        mrController = nil
+    }
 }

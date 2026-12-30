@@ -174,40 +174,78 @@ enum UpdateInstaller {
     @Published private(set) var available: AppRelease?
     @Published private(set) var isBusy = false
     
+    private static let lastCheckKey = "LastUpdateCheck"
     private var timer: Timer?
     
-    private init() {}
+    private init() {
+        // timers stand still during sleep
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            // the network takes a moment to come back
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                Task { @MainActor in await Updater.shared.checkIfDue() }
+            }
+        }
+    }
     
     /// Looks for updates now and once a day, while the setting is on.
     func startAutomaticChecks() {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { _ in
-            Task { @MainActor in await Updater.shared.checkInBackground() }
+        // hourly, so that a check that was missed or failed is made up for soon
+        timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in
+            Task { @MainActor in await Updater.shared.checkIfDue() }
         }
+        timer?.tolerance = 5 * 60
         Task { await checkInBackground() }
     }
     
-    /// Only updates the menu. Being offline is no reason to interrupt anyone.
+    /// True a day after the last check that got an answer, or if the clock has been set back since.
+    nonisolated static func isCheckDue(last: Date?, now: Date) -> Bool {
+        guard let last, last <= now else { return true }
+        return now.timeIntervalSince(last) >= 24 * 60 * 60
+    }
+    
+    private func checkIfDue() async {
+        guard Self.isCheckDue(last: UserDefaults.standard.object(forKey: Self.lastCheckKey) as? Date, now: Date()) else { return }
+        await checkInBackground()
+    }
+    
+    private func latestRelease() async throws -> AppRelease {
+        let release = try await UpdateInstaller.latestRelease()
+        UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
+        return release
+    }
+    
+    /// Updates the menu and notifies about a new version. Being offline is no reason to interrupt anyone.
     private func checkInBackground() async {
         guard Defaults.shared.userPreferAutomaticUpdateChecks, !isBusy else { return }
-        guard let release = try? await UpdateInstaller.latestRelease() else { return }
-        available = UpdateInstaller.isVersion(release.version, newerThan: currentVersion) ? release : nil
+        guard let release = try? await latestRelease() else { return }
+        guard UpdateInstaller.isVersion(release.version, newerThan: currentVersion) else {
+            available = nil
+            UpdateNotification.shared.remove()
+            return
+        }
+        available = release
+        // the user may have started a check of their own meanwhile, which offers the update itself
+        guard !isBusy else { return }
+        await UpdateNotification.shared.show(version: release.version, currentVersion: currentVersion)
     }
     
     /// Checks because the user asked to, and offers the update if there is one.
     func checkNow() {
         guard !isBusy else { return }
         isBusy = true
+        UpdateNotification.shared.remove()
         Task {
             defer { isBusy = false }
             do {
-                let release = try await UpdateInstaller.latestRelease()
+                let release = try await latestRelease()
                 guard UpdateInstaller.isVersion(release.version, newerThan: currentVersion) else {
                     available = nil
                     show("You're Up to Date", "LosslessSwitcher \(currentVersion) is the latest version of this fork.")
                     return
                 }
                 available = release
+                UpdateNotification.shared.markAsSeen(version: release.version)
                 try await offer(release)
             }
             catch {

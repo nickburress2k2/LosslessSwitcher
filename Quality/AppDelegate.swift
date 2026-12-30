@@ -41,6 +41,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(self)
             return
         }
+        UpdateNotification.shared.start()
         MenuBarController.shared.start()
         
         checkPermissions()
@@ -50,5 +51,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         
         Updater.shared.startAutomaticChecks()
+    }
+    
+    func applicationWillTerminate(_ notification: Notification) {
+        MenuBarController.shared.stop()
     }
 }

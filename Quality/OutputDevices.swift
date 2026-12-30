@@ -59,6 +59,14 @@ class OutputDevices: ObservableObject {
     private var prefetchedStats: [CMPlayerStats]?
     
     private var lastIsPlaying: Bool?
+    private var deviceChangeWorkItem: DispatchWorkItem?
+    
+    private struct ScriptRun: Equatable {
+        let path: String
+        let arguments: [String]
+    }
+    /// Only used on the main queue.
+    private var lastScriptRun: ScriptRun?
     
     /// Format of the imported file that is playing, shown in the menu. Nil for other tracks.
     @Published var localFileFormat: LocalFileFormat?
@@ -69,21 +77,26 @@ class OutputDevices: ObservableObject {
     init() {
         self.outputDevices = self.coreAudio.allOutputDevices
         self.defaultOutputDevice = self.coreAudio.defaultOutputDevice
+        self.selectedOutputDevice = savedOutputDevice
         self.getDeviceSampleRate()
         
         changesCancellable =
             NotificationCenter.default.publisher(for: .deviceListChanged).sink(receiveValue: { _ in
                 self.outputDevices = self.coreAudio.allOutputDevices
+                // Unplugged: use the default device meanwhile. Plugged in again: it is a new object.
+                let saved = self.savedOutputDevice
+                if self.selectedOutputDevice != saved { self.selectedOutputDevice = saved }
             })
         
         defaultChangesCancellable =
             NotificationCenter.default.publisher(for: .defaultOutputDeviceChanged).sink(receiveValue: { _ in
                 self.defaultOutputDevice = self.coreAudio.defaultOutputDevice
-                self.getDeviceSampleRate()
+                if self.selectedOutputDevice == nil { self.outputDeviceDidChange() }
             })
         
-        outputSelectionCancellable = $selectedOutputDevice.sink(receiveValue: { _ in
-            self.getDeviceSampleRate()
+        // published before the property changes, so wait until it has
+        outputSelectionCancellable = $selectedOutputDevice.dropFirst().receive(on: DispatchQueue.main).sink(receiveValue: { _ in
+            self.outputDeviceDidChange()
         })
         
         enableBitDepthDetectionCancellable = Defaults.shared.$userPreferBitDepthDetection.sink(receiveValue: { newValue in
@@ -91,7 +104,7 @@ class OutputDevices: ObservableObject {
         })
         
         pauseCancellable = SwitchPause.shared.resumed.sink { [weak self] in
-            self?.switchingDidResume()
+            self?.switchToPlayingFormat()
         }
 
         
@@ -126,10 +139,26 @@ class OutputDevices: ObservableObject {
             }
     }
     
+    /// The device chosen in the menu, if it is connected.
+    private var savedOutputDevice: AudioDevice? {
+        guard let uid = Defaults.shared.selectedDeviceUID else { return nil }
+        return outputDevices.first { $0.uid == uid }
+    }
+    
+    /// Switches the new device to what is playing, instead of waiting for the next song.
+    private func outputDeviceDidChange() {
+        getDeviceSampleRate()
+        // Plugging in a device can change the device more than once in a row.
+        deviceChangeWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in self?.switchToPlayingFormat() }
+        deviceChangeWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: workItem)
+    }
+    
     func getDeviceSampleRate() {
         let defaultDevice = self.selectedOutputDevice ?? self.defaultOutputDevice
-        guard let sampleRate = defaultDevice?.nominalSampleRate else { return }
-        self.updateSampleRate(sampleRate, bitDepth: nil)
+        guard let defaultDevice, let sampleRate = defaultDevice.nominalSampleRate else { return }
+        self.updateSampleRate(sampleRate, bitDepth: currentBitDepth(of: defaultDevice))
     }
     
     func getAllStats(since: Date) -> [CMPlayerStats] {
@@ -169,7 +198,7 @@ class OutputDevices: ObservableObject {
         print("[web audio] target \(target) Hz, nearest supported \(nearest) Hz, device currently \(device.nominalSampleRate ?? 0) Hz")
         
         if let bitDepth = allowed.bitDepth,
-           let format = webAudioFormat(device: device, sampleRate: allowed.sampleRate, bitDepth: bitDepth) {
+           let format = closestFormat(of: device, sampleRate: allowed.sampleRate, bitDepth: bitDepth) {
             self.setFormats(device: device, format: format) // sets the sample rate too
             self.updateSampleRate(allowed.sampleRate, bitDepth: Int(format.mBitsPerChannel))
             return
@@ -178,30 +207,31 @@ class OutputDevices: ObservableObject {
         if device.nominalSampleRate != allowed.sampleRate {
             device.setNominalSampleRate(allowed.sampleRate)
         }
-        self.updateSampleRate(allowed.sampleRate, bitDepth: pausedBitDepth(of: device))
+        self.updateSampleRate(allowed.sampleRate, bitDepth: currentBitDepth(of: device))
     }
     
-    /// The device's format at `sampleRate` with the bit depth closest to `bitDepth`.
-    private func webAudioFormat(device: AudioDevice, sampleRate: Float64, bitDepth: Int) -> AudioStreamBasicDescription? {
-        let formats = device.streams(scope: .output)?.first?.availablePhysicalFormats?.map { $0.mFormat } ?? []
-        return formats
-            // non-mixable formats are for apps that take over the device exclusively
-            .filter { $0.mSampleRate == sampleRate && $0.mFormatFlags & kAudioFormatFlagIsNonMixable == 0 }
-            .min { abs(Int($0.mBitsPerChannel) - bitDepth) < abs(Int($1.mBitsPerChannel) - bitDepth) }
+    /// The device's format to switch to. Keeps its number of channels, so that surround stays surround.
+    private func closestFormat(of device: AudioDevice, sampleRate: Float64, bitDepth: Int) -> AudioStreamBasicDescription? {
+        guard let stream = device.streams(scope: .output)?.first else { return nil }
+        let formats = stream.availablePhysicalFormats?.map { $0.mFormat } ?? []
+        return formats.closest(sampleRate: sampleRate, bitDepth: bitDepth, channels: stream.physicalFormat.map { Int($0.mChannelsPerFrame) })
     }
     
-    /// The device's own bit depth while changing it is paused, to show in the menu.
-    private func pausedBitDepth(of device: AudioDevice) -> Int? {
-        guard SwitchPause.shared.state.isPaused(.bitDepth) else { return nil }
-        return device.streams(scope: .output)?.first?.physicalFormat.map { Int($0.mBitsPerChannel) }
+    /// The bit depth the device has now, for when it is not being changed.
+    private func currentBitDepth(of device: AudioDevice) -> Int? {
+        device.streams(scope: .output)?.first?.physicalFormat.map { Int($0.mBitsPerChannel) }
     }
     
-    /// Catches up with what is playing after a pause. Detection carries on during a pause.
-    private func switchingDidResume() {
+    /// Catches up with what is playing after a pause, or on another device. Detection carries on during a pause.
+    private func switchToPlayingFormat() {
         let device = self.selectedOutputDevice ?? self.defaultOutputDevice
         processQueue.async { [weak self] in
+            guard let self else { return }
             // the user may have changed the device by hand during the pause
-            self?.previousSampleRate = device?.nominalSampleRate
+            let sampleRate = device?.nominalSampleRate
+            guard sampleRate != self.previousSampleRate else { return }
+            self.previousSampleRate = sampleRate
+            DispatchQueue.main.async { self.lastScriptRun = nil }
         }
         guard lastIsPlaying != false else { return } // done when playback resumes
         if isWebAudioActive {
@@ -330,8 +360,6 @@ class OutputDevices: ObservableObject {
     private func apply(_ stat: CMPlayerStats, to device: AudioDevice, supported: [Float64]) {
         let sampleRate = Float64(stat.sampleRate)
         
-        let formats = self.getFormats(bestStat: stat, device: device) ?? []
-        
         // https://stackoverflow.com/a/65060134
         var nearest = supported.min(by: {
             abs($0 - sampleRate) < abs($1 - sampleRate)
@@ -365,21 +393,14 @@ class OutputDevices: ObservableObject {
               enableBitDepthDetection || !pause.isPaused(.sampleRate) else { return }
         nearest = allowed.sampleRate
         
-        let bitDepth = allowed.bitDepth.map { Int32($0) }
-        let nearestBitDepth: AudioStreamBasicDescription? = bitDepth.flatMap { bitDepth in
-            formats.filter { $0.mSampleRate == allowed.sampleRate }.min(by: {
-                abs(Int32($0.mBitsPerChannel) - bitDepth) < abs(Int32($1.mBitsPerChannel) - bitDepth)
-            })
-        }
-        
         // There is a sample rate but no bit depth: switch the sample rate only
         // and leave the device's current bit depth alone.
-        if bitDepth == nil {
+        guard let bitDepth = allowed.bitDepth else {
             if let nearest = nearest {
                 if nearest != previousSampleRate {
                     device.setNominalSampleRate(nearest)
                 }
-                self.updateSampleRate(nearest, bitDepth: pausedBitDepth(of: device))
+                self.updateSampleRate(nearest, bitDepth: currentBitDepth(of: device))
                 if let currentTrack = currentTrack {
                     self.trackAndSample[currentTrack] = nearest
                 }
@@ -387,20 +408,16 @@ class OutputDevices: ObservableObject {
             return
         }
         
-        let nearestFormat = formats.filter({
-            $0.mSampleRate == nearest && $0.mBitsPerChannel == nearestBitDepth?.mBitsPerChannel
-        })
-        
-        print("NEAREST FORMAT \(nearestFormat)")
-        
-        if let suitableFormat = nearestFormat.first {
+        if let suitableFormat = closestFormat(of: device, sampleRate: allowed.sampleRate, bitDepth: bitDepth) {
+            print("NEAREST FORMAT \(suitableFormat)")
             if enableBitDepthDetection {
                 self.setFormats(device: device, format: suitableFormat)
             }
             else if suitableFormat.mSampleRate != previousSampleRate { // bit depth disabled
                 device.setNominalSampleRate(suitableFormat.mSampleRate)
             }
-            self.updateSampleRate(suitableFormat.mSampleRate, bitDepth: Int(suitableFormat.mBitsPerChannel))
+            self.updateSampleRate(suitableFormat.mSampleRate,
+                                  bitDepth: enableBitDepthDetection ? Int(suitableFormat.mBitsPerChannel) : currentBitDepth(of: device))
             if let currentTrack = currentTrack {
                 self.trackAndSample[currentTrack] = suitableFormat.mSampleRate
                 self.trackAndBitDepth[currentTrack] = Int(suitableFormat.mBitsPerChannel)
@@ -419,13 +436,6 @@ class OutputDevices: ObservableObject {
 //            }
     }
     
-    func getFormats(bestStat: CMPlayerStats, device: AudioDevice) -> [AudioStreamBasicDescription]? {
-        // new sample rate + bit depth detection route
-        let streams = device.streams(scope: .output)
-        let availableFormats = streams?.first?.availablePhysicalFormats?.compactMap({$0.mFormat})
-        return availableFormats
-    }
-    
     func setFormats(device: AudioDevice?, format: AudioStreamBasicDescription?) {
         guard let device, let format else { return }
         let streams = device.streams(scope: .output)
@@ -441,11 +451,12 @@ class OutputDevices: ObservableObject {
             let readableSampleRate = sampleRate / 1000
             self.currentSampleRate = readableSampleRate
             self.currentBitDepth = bitDepth
+            self.runUserScript(sampleRate, bitDepth: bitDepth)
         }
-        self.runUserScript(sampleRate, bitDepth: bitDepth)
     }
     
-    func runUserScript(_ sampleRate: Float64, bitDepth: Int?) {
+    /// Runs the script if the format has changed. Each song is checked several times.
+    private func runUserScript(_ sampleRate: Float64, bitDepth: Int?) {
         guard let scriptPath = Defaults.shared.shellScriptPath else { return }
         let argumentSampleRate = String(Int(sampleRate))
         var arguments = [argumentSampleRate]
@@ -455,11 +466,17 @@ class OutputDevices: ObservableObject {
             arguments.append(String(bitDepth))
         }
         
+        let run = ScriptRun(path: scriptPath, arguments: arguments)
+        guard run != lastScriptRun else { return }
+        lastScriptRun = run
+        
+        // the task must not see later changes
+        let runArguments = arguments
         Task.detached {
             let scriptURL = URL(fileURLWithPath: scriptPath)
             do {
                 let task = try NSUserUnixTask(url: scriptURL)
-                try await task.execute(withArguments: arguments)
+                try await task.execute(withArguments: runArguments)
             }
             catch {
                 print("TASK ERR \(error)")

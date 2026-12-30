@@ -20,7 +20,10 @@ The opposite happens, when the next track happens to have a lower sample rate.
 - The sample rate now changes when Apple Music moves on to the next song by itself. Music logs the next song's format well before it starts, and version 2.0 only looked at the last few seconds of the log.
 - The sample rate and bit depth of a song that is already playing are detected when the app launches.
 - Bit depth no longer gets stuck between songs.
-- The Bit Depth Switching setting is saved between launches.
+- With Bit Depth Switching on, a device set to surround stays in surround where it can, and formats that only one app can use are avoided, as they may play no sound.
+- The Bit Depth Switching setting and the chosen output device are saved between launches. While that device is disconnected, the default device is used.
+- Changing the output device during a song switches the new device right away.
+- A script runs once for each format change, instead of several times per song.
 
 **Faster**
 - The next song's sample rate is looked up shortly before the current song ends, so the switch happens almost as soon as the next one starts. Songs you pick yourself take slightly longer, as Music only logs their format once they start.
@@ -28,7 +31,8 @@ The opposite happens, when the next track happens to have a lower sample rate.
 **Added**
 - **Detect Imported Files**: switches for songs you imported into Music yourself, including AAC, MP3, AIFF and WAV files that Music doesn't log. The format is read from the file, and shown in the menu while it plays. macOS will ask to let LosslessSwitcher control Music, and may ask for access to the disk your library is on. This is on by default.
 - **Pause Switching**: stops changing the sample rate, the bit depth, or both for 30 minutes, 1 hour or 2 hours. The menu shows when the pause ends. After that, or when you turn it off, the device switches to match what is playing.
-- **Updates**: the app checks this fork's releases at launch and once a day, and shows any update in its About menu. Nothing is installed until you choose to. You can turn the automatic check off, or use Check for Updates there at any time.
+- **Updates**: the app checks this fork's releases at launch and once a day (a check missed during sleep or while offline is made up for within about an hour), sends one notification for each new version, and shows any update in its About menu. Click the notification to see what's new and update. Nothing is installed until you choose to. You can turn the automatic check off, or use Check for Updates there at any time.
+- **Open at Login**: turn this on in Settings.
 - **One copy at a time**: if LosslessSwitcher is already running when you open it, you can choose which copy to quit. Two copies would switch your device against each other.
 - **Web Audio**: switches to a sample rate of your choice (44.1, 48, 88.2 or 96 kHz) when audio is playing in a web browser. Browsers don't report the real sample rate, so this is a fixed choice.
   It can do the same for bit depth (16, 24 or 32 bit, or Don't Change), which needs Bit Depth Switching to be on as well.
@@ -53,10 +57,7 @@ For older versions of macOS, or if you prefer the official app, use the [origina
 - **macOS Sequoia 15.4 onwards**: [version 2.0](https://github.com/vincentneo/LosslessSwitcher/releases/tag/2.0)
 
 ### Launch at login
-If you wish to have it running when logging in, you should be able to add LosslessSwitcher in System Settings:
-```
-> User & Groups > Login Items > Add LosslessSwitcher app
-```
+Move the app to your Applications folder, then turn on Settings > Open at Login in its menu.
 
 ## App details
 

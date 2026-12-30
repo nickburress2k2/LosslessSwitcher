@@ -56,13 +56,18 @@ enum SingleInstance {
         return waitForExit(app, patience)
     }
     
+    /// Asks the system about the process itself. `isTerminated` only changes while the run loop runs,
+    /// and running it here let the menu open and hold up the rest of the launch.
     private static func waitForExit(_ app: NSRunningApplication, _ seconds: TimeInterval) -> Bool {
+        let pid = app.processIdentifier
+        guard pid > 0 else { return app.isTerminated } // it had already quit
+        func hasExited() -> Bool { kill(pid, 0) != 0 && errno == ESRCH }
+        
         let deadline = Date().addingTimeInterval(seconds)
-        while !app.isTerminated, Date() < deadline {
-            // isTerminated is only updated while the run loop runs
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        while !hasExited(), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
         }
-        return app.isTerminated
+        return hasExited()
     }
     
     private static func describe(_ app: NSRunningApplication) -> String {

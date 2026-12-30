@@ -30,8 +30,12 @@ class MediaRemoteController {
         
     }
     
-    deinit {
+    func stop() {
         controller.stopListening()
+    }
+    
+    deinit {
+        stop()
     }
     
 }

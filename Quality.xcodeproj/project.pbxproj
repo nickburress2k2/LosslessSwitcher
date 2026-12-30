@@ -28,6 +28,8 @@
 		12F0A1B22F03000100C0DE15 /* SwitchPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F0A1B22F03000100C0DE16 /* SwitchPause.swift */; };
 		12F0A1B22F03000100C0DE11 /* SingleInstance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F0A1B22F03000100C0DE12 /* SingleInstance.swift */; };
 		12F0A1B22F03000100C0DE13 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F0A1B22F03000100C0DE14 /* Updater.swift */; };
+		12F0A1B22F03000100C0DE23 /* UpdateNotification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F0A1B22F03000100C0DE24 /* UpdateNotification.swift */; };
+		12F0A1B22F03000100C0DE33 /* LoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F0A1B22F03000100C0DE34 /* LoginItem.swift */; };
 		12F1AA572868639A006C1AD8 /* DeviceMenuItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F1AA562868639A006C1AD8 /* DeviceMenuItem.swift */; };
 		BF0C90C82B20BFD6002F99C9 /* LosslessSwitcher.sdef in Resources */ = {isa = PBXBuildFile; fileRef = BF0C90C72B20BFD6002F99C9 /* LosslessSwitcher.sdef */; };
 		BF0C90CA2B20C163002F99C9 /* ScriptableApplicationCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0C90C92B20C163002F99C9 /* ScriptableApplicationCommand.swift */; };
@@ -75,6 +77,8 @@
 		12F0A1B22F03000100C0DE16 /* SwitchPause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwitchPause.swift; sourceTree = "<group>"; };
 		12F0A1B22F03000100C0DE12 /* SingleInstance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SingleInstance.swift; sourceTree = "<group>"; };
 		12F0A1B22F03000100C0DE14 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
+		12F0A1B22F03000100C0DE24 /* UpdateNotification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateNotification.swift; sourceTree = "<group>"; };
+		12F0A1B22F03000100C0DE34 /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
 		12F1AA562868639A006C1AD8 /* DeviceMenuItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceMenuItem.swift; sourceTree = "<group>"; };
 		BF0C90C72B20BFD6002F99C9 /* LosslessSwitcher.sdef */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xml; path = LosslessSwitcher.sdef; sourceTree = "<group>"; };
 		BF0C90C92B20C163002F99C9 /* ScriptableApplicationCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptableApplicationCommand.swift; sourceTree = "<group>"; };
@@ -147,6 +151,8 @@
 				12F0A1B22F03000100C0DE02 /* LocalFileDetector.swift */,
 				12F0A1B22F03000100C0DE16 /* SwitchPause.swift */,
 				12F0A1B22F03000100C0DE14 /* Updater.swift */,
+				12F0A1B22F03000100C0DE24 /* UpdateNotification.swift */,
+				12F0A1B22F03000100C0DE34 /* LoginItem.swift */,
 				12F0A1B22F03000100C0DE12 /* SingleInstance.swift */,
 				1234F50F281E9520007EC9F5 /* MediaRemoteController.swift */,
 				127C972C281FCF000087313B /* AppVersion.swift */,
@@ -259,6 +265,8 @@
 				12F0A1B22F03000100C0DE01 /* LocalFileDetector.swift in Sources */,
 				12F0A1B22F03000100C0DE15 /* SwitchPause.swift in Sources */,
 				12F0A1B22F03000100C0DE13 /* Updater.swift in Sources */,
+				12F0A1B22F03000100C0DE23 /* UpdateNotification.swift in Sources */,
+				12F0A1B22F03000100C0DE33 /* LoginItem.swift in Sources */,
 				12F0A1B22F03000100C0DE11 /* SingleInstance.swift in Sources */,
 				12F1AA572868639A006C1AD8 /* DeviceMenuItem.swift in Sources */,
 				BF342D822E0948730032F398 /* MenuView.swift in Sources */,
@@ -399,7 +407,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 30;
+				CURRENT_PROJECT_VERSION = 31;
 				DEVELOPMENT_ASSET_PATHS = "\"Quality/Preview Content\"";
 				DEVELOPMENT_TEAM = 3X69W4AQD6;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -415,7 +423,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 2.3;
+				MARKETING_VERSION = 2.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.vincent-neo.LosslessSwitcher";
 				PRODUCT_NAME = LosslessSwitcher;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -436,7 +444,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 30;
+				CURRENT_PROJECT_VERSION = 31;
 				DEVELOPMENT_ASSET_PATHS = "\"Quality/Preview Content\"";
 				DEVELOPMENT_TEAM = 3X69W4AQD6;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -452,7 +460,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 2.3;
+				MARKETING_VERSION = 2.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.vincent-neo.LosslessSwitcher";
 				PRODUCT_NAME = LosslessSwitcher;
 				SWIFT_EMIT_LOC_STRINGS = YES;

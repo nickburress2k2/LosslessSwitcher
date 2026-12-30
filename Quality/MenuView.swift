@@ -13,6 +13,7 @@ struct MenuView: View {
     @EnvironmentObject private var defaults: Defaults
     @ObservedObject private var updater = Updater.shared
     @ObservedObject private var switchPause = SwitchPause.shared
+    @ObservedObject private var loginItem = LoginItem.shared
     
     var body: some View {
         VStack {
@@ -153,6 +154,9 @@ struct MenuView: View {
             Toggle("Show Sample Rate in Menu Bar", isOn: Binding(
                 get: { !defaults.userPreferIconStatusBarItem },
                 set: { defaults.userPreferIconStatusBarItem = !$0 }))
+            Toggle("Open at Login", isOn: Binding(
+                get: { loginItem.isEnabled },
+                set: { loginItem.setEnabled($0) }))
             
             Divider()
             
