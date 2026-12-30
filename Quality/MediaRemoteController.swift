@@ -24,10 +24,8 @@ class MediaRemoteController {
         
         controller.onTrackInfoReceived = { [weak outputDevices] trackInfo in
             print("track \(trackInfo.payload.uniqueIdentifier) \(trackInfo.payload.title ?? "nil") [\(trackInfo.payload.bundleIdentifier ?? "nil")]")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                guard let outputDevices else { return }
-                outputDevices.trackDidChange(trackInfo)
-            }
+            // already delivered on the main queue
+            outputDevices?.trackDidChange(trackInfo)
         }
         
     }

@@ -42,8 +42,21 @@ class OutputDevices: ObservableObject {
     var timerActive = false
     var timerCalls = 0
     
-    /// When the track change / resume that started the current detection happened.
-    private var detectionAnchor: Date?
+    /// Describes the track change / resume that started the current detection.
+    private var detection: DetectionContext?
+    
+    // The Music track that is, or was last, playing. Kept while another app is now playing.
+    private var musicTrack: MediaTrack?
+    private var musicTrackStart: Date?
+    private var musicTrackStat: CMPlayerStats?
+    private var musicTrackDetection: DetectionContext?
+    
+    /// When the playing Music track is expected to reach its end.
+    private var expectedEnd: Date?
+    private var prefetchWorkItem: DispatchWorkItem?
+    /// Log entries read shortly before the playing Music track ends.
+    private var prefetchedStats: [CMPlayerStats]?
+    
     private var lastIsPlaying: Bool?
     
     init() {
@@ -108,11 +121,11 @@ class OutputDevices: ObservableObject {
         self.updateSampleRate(sampleRate, bitDepth: nil)
     }
     
-    func getAllStats() -> [CMPlayerStats] {
+    func getAllStats(since: Date) -> [CMPlayerStats] {
         var allStats = [CMPlayerStats]()
         
         do {
-            let coreAudioLogs = try Console.getRecentEntries(type: .coreAudio)
+            let coreAudioLogs = try Console.getEntries(type: .coreAudio, since: since)
             allStats.append(contentsOf: CMPlayerParser.parseCoreAudioConsoleLogs(coreAudioLogs))
             print("[getAllStats] \(allStats)")
         }
@@ -123,28 +136,6 @@ class OutputDevices: ObservableObject {
         return allStats
     }
     
-    /// Picks the decoder log entry that belongs to the track that just started.
-    ///
-    /// Music also logs the *next* track's format while it pre-buffers it, so "the newest entry"
-    /// can be the wrong track. The right entry is the one logged closest to the track change.
-    private func selectStat(from stats: [CMPlayerStats]) -> CMPlayerStats? {
-        guard let anchor = detectionAnchor else { return stats.first }
-        
-        let lower = anchor.addingTimeInterval(-1.5)
-        let upper = anchor.addingTimeInterval(8)
-        
-        let nearAnchor = stats.filter { $0.date >= lower && $0.date <= upper }
-        if let best = nearAnchor.min(by: {
-            abs($0.date.timeIntervalSince(anchor)) < abs($1.date.timeIntervalSince(anchor))
-        }) {
-            return best
-        }
-        
-        // Natural transitions: Music can log the next track's format a few seconds
-        // before MediaRemote reports the change, so fall back to the newest earlier entry.
-        return stats.filter { $0.date < lower }.max(by: { $0.date < $1.date })
-    }
-    
     /// True when a browser is the now-playing app and web audio switching is enabled.
     private var isWebAudioActive: Bool {
         guard Defaults.shared.userPreferWebAudioSwitching else { return false }
@@ -152,7 +143,7 @@ class OutputDevices: ObservableObject {
     }
     
     /// Browsers don't write the log lines we parse, and don't expose the stream's real
-    /// sample rate, so web audio is switched to the fixed rate chosen in the menu.
+    /// sample rate or bit depth, so web audio is switched to the fixed ones chosen in the menu.
     func switchToWebAudioSampleRate() {
         let device = self.selectedOutputDevice ?? self.defaultOutputDevice
         guard let device, let supported = device.nominalSampleRates, !supported.isEmpty else { return }
@@ -161,20 +152,55 @@ class OutputDevices: ObservableObject {
         guard let nearest = supported.min(by: { abs($0 - target) < abs($1 - target) }) else { return }
         
         print("[web audio] target \(target) Hz, nearest supported \(nearest) Hz, device currently \(device.nominalSampleRate ?? 0) Hz")
+        
+        let targetBitDepth = Defaults.shared.webAudioBitDepth
+        if enableBitDepthDetection, targetBitDepth > 0,
+           let format = webAudioFormat(device: device, sampleRate: nearest, bitDepth: targetBitDepth) {
+            self.setFormats(device: device, format: format) // sets the sample rate too
+            self.updateSampleRate(nearest, bitDepth: Int(format.mBitsPerChannel))
+            return
+        }
+        
         if device.nominalSampleRate != nearest {
             device.setNominalSampleRate(nearest)
         }
         self.updateSampleRate(nearest, bitDepth: nil)
     }
     
-    func switchLatestSampleRate(recursion: Bool = false) {
+    /// The device's format at `sampleRate` with the bit depth closest to `bitDepth`.
+    private func webAudioFormat(device: AudioDevice, sampleRate: Float64, bitDepth: Int) -> AudioStreamBasicDescription? {
+        let formats = device.streams(scope: .output)?.first?.availablePhysicalFormats?.map { $0.mFormat } ?? []
+        return formats
+            // non-mixable formats are for apps that take over the device exclusively
+            .filter { $0.mSampleRate == sampleRate && $0.mFormatFlags & kAudioFormatFlagIsNonMixable == 0 }
+            .min { abs(Int($0.mBitsPerChannel) - bitDepth) < abs(Int($1.mBitsPerChannel) - bitDepth) }
+    }
+    
+    /// Applies a new menu choice right away if web audio is playing.
+    func webAudioSettingsDidChange() {
+        guard isWebAudioActive, lastIsPlaying != false else { return }
+        processQueue.async { [weak self] in
+            self?.switchToWebAudioSampleRate()
+        }
+    }
+    
+    /// - Parameter stats: entries already read from the log. Reads the log if nil.
+    func switchLatestSampleRate(recursion: Bool = false, stats: [CMPlayerStats]? = nil) {
         // Web audio uses a fixed rate, see switchToWebAudioSampleRate()
         if isWebAudioActive { return }
         
-        let allStats = self.getAllStats()
+        guard let detection = self.detection else { return }
+        
+        let allStats = stats ?? self.getAllStats(since: detection.logStart)
         let defaultDevice = self.selectedOutputDevice ?? self.defaultOutputDevice
         
-        if let first = selectStat(from: allStats), let device = defaultDevice, let supported = device.nominalSampleRates {
+        if let first = detection.selectStat(from: allStats), let device = defaultDevice, let supported = device.nominalSampleRates {
+            DispatchQueue.main.async {
+                // the track may have changed while the log was being read
+                guard self.detection?.anchor == detection.anchor, self.currentTrack?.isMusicApp == true else { return }
+                self.musicTrackStat = first
+            }
+            
             let sampleRate = Float64(first.sampleRate)
             let bitDepth = first.bitDepth.map { Int32($0) }
             
@@ -345,7 +371,96 @@ class OutputDevices: ObservableObject {
         return a.title == b.title && a.artist == b.artist && a.album == b.album
     }
     
+    private func makeDetectionContext(for track: MediaTrack, payload: TrackInfo.Payload) -> DetectionContext {
+        var context = DetectionContext(anchor: Date())
+        guard track.isMusicApp else { return context }
+        
+        if isSameTrack(musicTrack, track) {
+            // Music can report a new track as paused first and playing a moment later.
+            // That is still the same start, so carry on with its detection.
+            if let started = musicTrackDetection, context.anchor.timeIntervalSince(started.anchor) < 8 {
+                return started
+            }
+            // resumed, or back from another app
+            context.knownStat = musicTrackStat
+        }
+        else {
+            if musicTrack == nil {
+                // Launched mid-song: go by when the track was last started, resumed or seeked.
+                let measuredAt = payload.timestampEpochMicros.map { Date(timeIntervalSince1970: $0 / 1_000_000) }
+                let oldest = Date().addingTimeInterval(-24 * 60 * 60)
+                let started = min(max(measuredAt ?? context.anchor, oldest), context.anchor)
+                context = DetectionContext(anchor: started, isFirstTrack: true)
+            }
+            context.previousTrackStart = musicTrackStart
+            context.previousTrackSampleRate = musicTrackStat?.sampleRate
+            if let expectedEnd {
+                context.followsNaturally = abs(context.anchor.timeIntervalSince(expectedEnd)) < 3
+            }
+            // musicTrackStat is kept: if nothing is logged, the new track has the same format
+            musicTrack = track
+            musicTrackStart = context.anchor
+            musicTrackDetection = context
+        }
+        return context
+    }
+    
+    /// Finds the format of a track that was already playing at launch. Reads much more of the log
+    /// than usual, so it is only done once.
+    private func detectFirstTrack(_ detection: DetectionContext) {
+        // if the track only just started, give its own entry time to appear
+        let delay = max(0, 2 - Date().timeIntervalSince(detection.anchor))
+        processQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            let stats = self.getAllStats(since: detection.anchor.addingTimeInterval(-3 * 60 * 60))
+            guard self.detection?.anchor == detection.anchor else { return }
+            self.switchLatestSampleRate(recursion: true, stats: stats)
+        }
+    }
+    
+    /// Works out when the playing Music track ends, and reads the log shortly before that, so the
+    /// next track's rate is already known when it starts. Music logs it about 20 s ahead.
+    private func schedulePrefetch(_ payload: TrackInfo.Payload) {
+        guard payload.bundleIdentifier == "com.apple.Music",
+              let duration = payload.durationMicros, duration > 0,
+              let elapsed = payload.elapsedTimeMicros else { return }
+        
+        let remaining = (duration - elapsed) / 1_000_000
+        guard payload.isPlaying != false else {
+            // Music reports a pause as a track ends; only a pause before that moves the end.
+            if remaining > 3 {
+                expectedEnd = nil
+                prefetchWorkItem?.cancel()
+            }
+            return
+        }
+        
+        let measuredAt = payload.timestampEpochMicros.map { Date(timeIntervalSince1970: $0 / 1_000_000) } ?? Date()
+        let end = measuredAt.addingTimeInterval(remaining)
+        expectedEnd = end
+        
+        prefetchWorkItem?.cancel()
+        let untilEnd = end.timeIntervalSinceNow
+        guard untilEnd > 0, let start = musicTrackStart else { return }
+        
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.processQueue.async {
+                guard let self else { return }
+                let stats = self.getAllStats(since: start.addingTimeInterval(-1.5))
+                DispatchQueue.main.async {
+                    guard self.musicTrackStart == start else { return }
+                    self.prefetchedStats = stats
+                }
+            }
+        }
+        prefetchWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, untilEnd - 8), execute: workItem)
+    }
+    
     func trackDidChange(_ newTrack: TrackInfo) {
+        // runs last: detection needs the end time of the track before this one
+        defer { schedulePrefetch(newTrack.payload) }
+        
         let newMediaTrack = MediaTrack(trackInfo: newTrack)
         let isPlaying = newTrack.payload.isPlaying
         
@@ -361,7 +476,11 @@ class OutputDevices: ObservableObject {
         
         self.previousTrack = self.currentTrack
         self.currentTrack = newMediaTrack
-        self.detectionAnchor = Date().addingTimeInterval(-1) // callbacks are delayed by 1s
+        let detection = makeDetectionContext(for: newMediaTrack, payload: newTrack.payload)
+        self.detection = detection
+        
+        let prefetched = detection.followsNaturally ? self.prefetchedStats : nil
+        if newMediaTrack.isMusicApp { self.prefetchedStats = nil }
         
         print("[trackDidChange] \(trackChanged ? "track changed" : "resumed") app=\(newTrack.payload.bundleIdentifier ?? "nil") webAudio=\(isWebAudioActive)")
         
@@ -379,9 +498,18 @@ class OutputDevices: ObservableObject {
             return
         }
         
+        if detection.isFirstTrack { detectFirstTrack(detection) }
+        
         self.renewTimer()
         processQueue.async { [unowned self] in
+            if let prefetched {
+                self.switchLatestSampleRate(recursion: true, stats: prefetched)
+            }
             self.switchLatestSampleRate()
+        }
+        // a track the user picked is usually logged within half a second
+        processQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.switchLatestSampleRate(recursion: true)
         }
     }
 }

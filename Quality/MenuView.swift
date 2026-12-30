@@ -25,7 +25,7 @@ struct MenuView: View {
             }
             
             Button {
-                defaults.userPreferBitDepthDetection.toggle()
+                defaults.setPreferBitDepthDetection(newValue: !defaults.userPreferBitDepthDetection)
             } label: {
                 HStack {
                     Text("Bit Depth Switching")
@@ -61,6 +61,7 @@ struct MenuView: View {
                 ForEach(Defaults.webAudioSampleRateOptions, id: \.self) { rate in
                     Button {
                         defaults.webAudioSampleRate = rate
+                        outputDevices.webAudioSettingsDidChange()
                     } label: {
                         Text(String(format: "%.1f kHz", rate / 1000))
                         if defaults.webAudioSampleRate == rate {
@@ -72,6 +73,23 @@ struct MenuView: View {
                 Text("Web Audio Sample Rate")
             }
             .disabled(!defaults.userPreferWebAudioSwitching)
+            
+            Menu {
+                ForEach(Defaults.webAudioBitDepthOptions, id: \.self) { bitDepth in
+                    Button {
+                        defaults.webAudioBitDepth = bitDepth
+                        outputDevices.webAudioSettingsDidChange()
+                    } label: {
+                        Text(bitDepth == 0 ? "Don't Change" : "\(bitDepth) bit")
+                        if defaults.webAudioBitDepth == bitDepth {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            } label: {
+                Text("Web Audio Bit Depth")
+            }
+            .disabled(!defaults.userPreferWebAudioSwitching || !defaults.userPreferBitDepthDetection)
             
             Menu {
                 Button {

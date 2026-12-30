@@ -16,9 +16,13 @@ class Defaults: ObservableObject {
     private let kUserPreferSampleRateMultiples = "PreferSampleRateMultiples"
     private let kUserPreferWebAudioSwitching = "PreferWebAudioSwitching"
     private let kWebAudioSampleRate = "WebAudioSampleRate"
+    private let kWebAudioBitDepth = "WebAudioBitDepth"
     
     /// Sample rates (Hz) offered for web audio in the menu.
     static let webAudioSampleRateOptions: [Double] = [44100, 48000, 88200, 96000]
+    
+    /// Bit depths offered for web audio in the menu. 0 leaves the device's bit depth alone.
+    static let webAudioBitDepthOptions: [Int] = [0, 16, 24, 32]
     
     private init() {
         UserDefaults.standard.register(defaults: [
@@ -26,7 +30,8 @@ class Defaults: ObservableObject {
             kUserPreferBitDepthDetection : false,
             kUserPreferSampleRateMultiples : false,
             kUserPreferWebAudioSwitching : false,
-            kWebAudioSampleRate : 48000.0
+            kWebAudioSampleRate : 48000.0,
+            kWebAudioBitDepth : 0
         ])
         
         self.shellScriptPath = UserDefaults.standard.string(forKey: kShellScriptPath)
@@ -35,6 +40,7 @@ class Defaults: ObservableObject {
         self.userPreferSampleRateMultiples = UserDefaults.standard.bool(forKey: kUserPreferSampleRateMultiples)
         self.userPreferWebAudioSwitching = UserDefaults.standard.bool(forKey: kUserPreferWebAudioSwitching)
         self.webAudioSampleRate = UserDefaults.standard.double(forKey: kWebAudioSampleRate)
+        self.webAudioBitDepth = UserDefaults.standard.integer(forKey: kWebAudioBitDepth)
     }
     
     /// When on, tracks playing in a web browser switch the output to `webAudioSampleRate`.
@@ -48,6 +54,13 @@ class Defaults: ObservableObject {
     @Published var webAudioSampleRate: Double {
         willSet {
             UserDefaults.standard.set(newValue, forKey: kWebAudioSampleRate)
+        }
+    }
+    
+    /// Bit depth used for web audio, or 0 to leave it alone. Only used while bit depth switching is on.
+    @Published var webAudioBitDepth: Int {
+        willSet {
+            UserDefaults.standard.set(newValue, forKey: kWebAudioBitDepth)
         }
     }
     
