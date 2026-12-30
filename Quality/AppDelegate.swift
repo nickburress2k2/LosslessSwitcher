@@ -36,10 +36,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.instance = self
         
+        // before anything can switch the device
+        guard SingleInstance.resolveConflicts() else {
+            NSApp.terminate(self)
+            return
+        }
+        MenuBarController.shared.start()
+        
         checkPermissions()
         
         if Defaults.shared.userPreferLocalFileDetection {
             LocalFileDetector.requestPermission()
         }
+        
+        Updater.shared.startAutomaticChecks()
     }
 }

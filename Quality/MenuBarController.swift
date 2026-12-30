@@ -20,8 +20,12 @@ class MenuBarController {
     private var mrController: MediaRemoteController!
     
     private init() {
-        let outputDevices = OutputDevices()
-        self.outputDevices = outputDevices
-        self.mrController = MediaRemoteController(outputDevices: outputDevices)
+        self.outputDevices = OutputDevices()
+    }
+    
+    /// Starts following the playing song, and with it switching the device.
+    func start() {
+        guard mrController == nil else { return }
+        mrController = MediaRemoteController(outputDevices: outputDevices)
     }
 }

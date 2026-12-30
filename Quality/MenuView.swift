@@ -11,6 +11,7 @@ struct MenuView: View {
     
     @EnvironmentObject private var outputDevices: OutputDevices
     @EnvironmentObject private var defaults: Defaults
+    @ObservedObject private var updater = Updater.shared
     
     var body: some View {
         VStack {
@@ -131,6 +132,32 @@ struct MenuView: View {
                 }
             } label: {
                 Text("Selected Device")
+            }
+            
+            Button {
+                updater.checkNow()
+            } label: {
+                if let release = updater.available {
+                    Text("Update to \(release.version)...")
+                }
+                else {
+                    Text("Check for Updates...")
+                }
+            }
+            .disabled(updater.isBusy)
+            
+            Button {
+                defaults.userPreferAutomaticUpdateChecks.toggle()
+                if defaults.userPreferAutomaticUpdateChecks {
+                    updater.startAutomaticChecks()
+                }
+            } label: {
+                HStack {
+                    Text("Check for Updates Automatically")
+                    if defaults.userPreferAutomaticUpdateChecks {
+                        Image(systemName: "checkmark")
+                    }
+                }
             }
             
             Menu {

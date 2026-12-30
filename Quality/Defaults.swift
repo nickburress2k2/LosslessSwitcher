@@ -18,6 +18,7 @@ class Defaults: ObservableObject {
     private let kWebAudioSampleRate = "WebAudioSampleRate"
     private let kWebAudioBitDepth = "WebAudioBitDepth"
     private let kUserPreferLocalFileDetection = "PreferLocalFileDetection"
+    private let kUserPreferAutomaticUpdateChecks = "PreferAutomaticUpdateChecks"
     
     /// Sample rates (Hz) offered for web audio in the menu.
     static let webAudioSampleRateOptions: [Double] = [44100, 48000, 88200, 96000]
@@ -33,7 +34,8 @@ class Defaults: ObservableObject {
             kUserPreferWebAudioSwitching : false,
             kWebAudioSampleRate : 48000.0,
             kWebAudioBitDepth : 0,
-            kUserPreferLocalFileDetection : true
+            kUserPreferLocalFileDetection : true,
+            kUserPreferAutomaticUpdateChecks : true
         ])
         
         self.shellScriptPath = UserDefaults.standard.string(forKey: kShellScriptPath)
@@ -44,6 +46,7 @@ class Defaults: ObservableObject {
         self.webAudioSampleRate = UserDefaults.standard.double(forKey: kWebAudioSampleRate)
         self.webAudioBitDepth = UserDefaults.standard.integer(forKey: kWebAudioBitDepth)
         self.userPreferLocalFileDetection = UserDefaults.standard.bool(forKey: kUserPreferLocalFileDetection)
+        self.userPreferAutomaticUpdateChecks = UserDefaults.standard.bool(forKey: kUserPreferAutomaticUpdateChecks)
     }
     
     /// When on, tracks playing in a web browser switch the output to `webAudioSampleRate`.
@@ -71,6 +74,13 @@ class Defaults: ObservableObject {
     @Published var userPreferLocalFileDetection: Bool {
         willSet {
             UserDefaults.standard.set(newValue, forKey: kUserPreferLocalFileDetection)
+        }
+    }
+    
+    /// When on, this fork's releases are checked for an update at launch and once a day.
+    @Published var userPreferAutomaticUpdateChecks: Bool {
+        willSet {
+            UserDefaults.standard.set(newValue, forKey: kUserPreferAutomaticUpdateChecks)
         }
     }
     
