@@ -14,18 +14,41 @@ class Defaults: ObservableObject {
     private let kUserPreferBitDepthDetection = "com.vincent-neo.LosslessSwitcher-Key-BitDepthDetection"
     private let kShellScriptPath = "KeyShellScriptPath"
     private let kUserPreferSampleRateMultiples = "PreferSampleRateMultiples"
+    private let kUserPreferWebAudioSwitching = "PreferWebAudioSwitching"
+    private let kWebAudioSampleRate = "WebAudioSampleRate"
+    
+    /// Sample rates (Hz) offered for web audio in the menu.
+    static let webAudioSampleRateOptions: [Double] = [44100, 48000, 88200, 96000]
     
     private init() {
         UserDefaults.standard.register(defaults: [
             kUserPreferIconStatusBarItem : true,
             kUserPreferBitDepthDetection : false,
-            kUserPreferSampleRateMultiples : false
+            kUserPreferSampleRateMultiples : false,
+            kUserPreferWebAudioSwitching : false,
+            kWebAudioSampleRate : 48000.0
         ])
         
         self.shellScriptPath = UserDefaults.standard.string(forKey: kShellScriptPath)
         self.userPreferIconStatusBarItem = UserDefaults.standard.bool(forKey: kUserPreferIconStatusBarItem)
         self.userPreferBitDepthDetection = UserDefaults.standard.bool(forKey: kUserPreferBitDepthDetection)
         self.userPreferSampleRateMultiples = UserDefaults.standard.bool(forKey: kUserPreferSampleRateMultiples)
+        self.userPreferWebAudioSwitching = UserDefaults.standard.bool(forKey: kUserPreferWebAudioSwitching)
+        self.webAudioSampleRate = UserDefaults.standard.double(forKey: kWebAudioSampleRate)
+    }
+    
+    /// When on, tracks playing in a web browser switch the output to `webAudioSampleRate`.
+    @Published var userPreferWebAudioSwitching: Bool {
+        willSet {
+            UserDefaults.standard.set(newValue, forKey: kUserPreferWebAudioSwitching)
+        }
+    }
+    
+    /// Sample rate (Hz) used for web audio. Browsers don't expose the real rate, so this is a fixed choice.
+    @Published var webAudioSampleRate: Double {
+        willSet {
+            UserDefaults.standard.set(newValue, forKey: kWebAudioSampleRate)
+        }
     }
     
     @Published var userPreferSampleRateMultiples: Bool {

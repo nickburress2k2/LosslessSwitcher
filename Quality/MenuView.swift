@@ -46,6 +46,33 @@ struct MenuView: View {
                 }
             }
             
+            Button {
+                defaults.userPreferWebAudioSwitching.toggle()
+            } label: {
+                HStack {
+                    Text("Switch Rate for Web Audio")
+                    if defaults.userPreferWebAudioSwitching {
+                        Image(systemName: "checkmark")
+                    }
+                }
+            }
+            
+            Menu {
+                ForEach(Defaults.webAudioSampleRateOptions, id: \.self) { rate in
+                    Button {
+                        defaults.webAudioSampleRate = rate
+                    } label: {
+                        Text(String(format: "%.1f kHz", rate / 1000))
+                        if defaults.webAudioSampleRate == rate {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            } label: {
+                Text("Web Audio Sample Rate")
+            }
+            .disabled(!defaults.userPreferWebAudioSwitching)
+            
             Menu {
                 Button {
                     outputDevices.selectedOutputDevice = nil
