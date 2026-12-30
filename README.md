@@ -3,7 +3,10 @@
 
 </p>
 
-#  
+# LosslessSwitcher (fork)
+
+> [!NOTE]
+> This is an unofficial fork of [vincentneo/LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), created by Vincent Neo. It is based on version 2.0 and adds the changes listed below. For the official app, please use the original project.
 
 LosslessSwitcher switches your current audio device's sample rate to match the currently playing lossless song on your Apple Music app, automatically.
 
@@ -11,21 +14,41 @@ Let's say if the next song that you are playing, is a Hi-Res Lossless track with
 
 The opposite happens, when the next track happens to have a lower sample rate. 
 
+## What's different in this fork
+
+**Fixed**
+- The sample rate now changes when Apple Music moves on to the next song by itself. Music logs the next song's format well before it starts, and version 2.0 only looked at the last few seconds of the log.
+- The sample rate and bit depth of a song that is already playing are detected when the app launches.
+- Bit depth no longer gets stuck between songs.
+- The Bit Depth Switching setting is saved between launches.
+
+**Faster**
+- The next song's sample rate is looked up shortly before the current song ends, so the switch happens almost as soon as the next one starts. Songs you pick yourself take slightly longer, as Music only logs their format once they start.
+
+**Added**
+- **Switch Rate for Web Audio**: switches to a sample rate of your choice (44.1, 48, 88.2 or 96 kHz) when audio is playing in a web browser. Browsers don't report the real sample rate, so this is a fixed choice.
+- **Web Audio Bit Depth**: does the same for bit depth (16, 24 or 32 bit, or Don't Change). This needs Bit Depth Switching to be on as well.
+
+Recognized browsers are Safari, Chrome, Firefox, Edge, Brave, Arc, Opera, Vivaldi, Chromium and Zen.
+
+This fork does not include the original project's separate [3.0 beta](https://github.com/vincentneo/LosslessSwitcher/releases/tag/3.0-beta1).
+
 ## Installation
 
-### For macOS Big Sur 11.4 to macOS Sonoma 14.x
-Please use releases of version 1.x, such as versions 1.0, 1.1 or [1.1.1 betas](https://github.com/vincentneo/LosslessSwitcher/releases/tag/1.1.1-beta2).
-Version 1.x also works up to macOS Sequoia 15.3.1.
-
-You can find the latest stable release of the version 1.x branch here: [Link to v1.1](https://github.com/vincentneo/LosslessSwitcher/releases/tag/1.1.0)
-
-### For macOS Sequoia 15.4 onwards
-Support for this is still in beta. You can try the latest version 2.0 beta here: [Link to v2.0 Beta 1](https://github.com/vincentneo/LosslessSwitcher/releases/tag/2.0-beta1) 
+### This fork (macOS Sequoia 15 or later)
+Download the latest version here: [Releases of this fork](https://github.com/nickburress2k2/LosslessSwitcher/releases/latest)
 
 #### Steps
-1. Download the `.zip` file of the preferred version.
-2. Drag the app to your Applications folder.
+1. Download the `.zip` file and unzip it.
+2. Drag the app to your Applications folder. This replaces the original LosslessSwitcher if you have it installed, as both use the same name and settings.
+3. Open the app. Releases of this fork are not notarized by Apple, so macOS will block the first launch. To allow it, go to System Settings > Privacy & Security and choose Open Anyway.
 
+### Original project
+For older versions of macOS, or if you prefer the official app, use the [original project's releases](https://github.com/vincentneo/LosslessSwitcher/releases):
+- **macOS Big Sur 11.4 to macOS Sonoma 14.x**: version 1.x, such as [v1.1](https://github.com/vincentneo/LosslessSwitcher/releases/tag/1.1.0) or the [1.1.1 betas](https://github.com/vincentneo/LosslessSwitcher/releases/tag/1.1.1-beta2). Version 1.x also works up to macOS Sequoia 15.3.1.
+- **macOS Sequoia 15.4 onwards**: [version 2.0](https://github.com/vincentneo/LosslessSwitcher/releases/tag/2.0)
+
+### Launch at login
 If you wish to have it running when logging in, you should be able to add LosslessSwitcher in System Settings:
 ```
 > User & Groups > Login Items > Add LosslessSwitcher app
@@ -50,9 +73,11 @@ Do also note that:
 - There may be short interuptions to your audio playback, during the time where the app attempts to switch the sample rates.
 - Prolonged use on MacBooks may accelerate battery usages, due to the frequent querying of the latest sample rate.
 
-Bit Depth switching is also supported, although, enabling it will reduce detection accuracy, hence, it is not recommended.
+Bit Depth switching is also supported. In this fork, songs are detected the same way whether it is on or off, so enabling it does not affect sample rate detection.
 
 ### Why make this?
+*From the original author:*
+
 Ever since Apple Music Lossless launched along with macOS 11.4, the app would never switch the sample rates according to the song that was playing. A trip down to the Audio MIDI Setup app was required.
 This still happens today, with macOS 12.3.1, despite iOS's Music app having such an ability.
 
@@ -64,14 +89,14 @@ It also has the following requirement, due to the use of `OSLog` API:
 - The user running LosslessSwitcher must be an **admin**. This is not tested and assumed due to this [Apple Developer Forums thread](https://developer.apple.com/forums/thread/677068).
 - Apple Music app must have Lossless mode on. (well, of course)
 
-Other than that, it should run on any Mac running macOS 11.4 or later.
+Other than that, this fork should run on any Mac running macOS 15 or later. For macOS 11.4 to 14.x, see the original project's version 1.x above.
 
 ## Disclaimer
 By using LosslessSwitcher, you agree that under no circumstances will the developer or any contributors be held responsible or liable in any way for any claims, damages, losses, expenses, costs or liabilities whatsoever or any other consequences suffered by you or incurred by you directly or indirectly in connection with any form of usages of LosslessSwitcher.
 
 ## Devices tested
 
-Here are some device combinations tested to be working, by users of LosslessSwitcher.
+Here are some device combinations tested to be working, by users of the original LosslessSwitcher. They have not been retested with this fork.
 Regardless, you are still reminded to use LosslessSwitcher at your own risk.
 
 
@@ -153,18 +178,19 @@ Regardless, you are still reminded to use LosslessSwitcher at your own risk.
 |  Apple Silicon  | MacBook Air 13 inch (M1, 2020)                       | 26.3.1             | No          | Fosi Audio K5 Pro                  | 2.0        |
 
 
-You can add to this list by modifying this README and opening a new pull request!
+This list comes from the original project. To add a device tested with the official app, please contribute to the [original project](https://github.com/vincentneo/LosslessSwitcher).
 
 Do note that Steven Slate Audio VSX software may not be fully compatible with LosslessSwitcher, and both software may interfere with each other. Please refer to discussion https://github.com/vincentneo/LosslessSwitcher/discussions/100 for more information.
 
 ## License
-LosslessSwitcher is licensed under GPL-3.0.
+LosslessSwitcher is licensed under GPL-3.0, and so is this fork. See [LICENSE](LICENSE).
 
 ## Love the idea of this?
-If you appreciate the development of this application, feel free to spread the word around so more people get to know about LosslessSwitcher. 
-You can also show your support by [sponsoring](https://github.com/sponsors/vincentneo) this project!
+LosslessSwitcher was created by [Vincent Neo](https://github.com/vincentneo). If you appreciate the development of this application, feel free to spread the word around so more people get to know about LosslessSwitcher. 
+You can also show your support by [sponsoring](https://github.com/sponsors/vincentneo) the original project!
 
 ## Dependencies
 - [Sweep](https://github.com/JohnSundell/Sweep), by @JohnSundell, an easy to use Swift `String` scanner.
 - [SimplyCoreAudio](https://github.com/rnine/SimplyCoreAudio), by @rnine, a framework that makes `CoreAudio` so much easier to use.
 - [PrivateMediaRemote](https://github.com/PrivateFrameworks/MediaRemote), by @DimitarNestorov, in order to use private media remote framework.
+- [mediaremote-adapter](https://github.com/ejbills/mediaremote-adapter), used to know which track is playing.
